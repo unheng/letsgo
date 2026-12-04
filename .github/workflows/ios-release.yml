@@ -36,7 +36,7 @@ jobs:
   # ---------------------------------------------------------------
   build-unsigned:
     name: 編譯驗證（不簽章）
-    runs-on: macos-14
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - name: 取出程式碼
@@ -110,7 +110,7 @@ jobs:
     name: 簽章打包並上傳 App Store Connect
     needs: [ build-unsigned, preflight ]
     if: needs.preflight.outputs.has_cert == 'true'
-    runs-on: macos-14
+    runs-on: macos-15-intel
     timeout-minutes: 60
     env:
       # 暫存檔案一律放 runner 的 temp，不要放進專案目錄
