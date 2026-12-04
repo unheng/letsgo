@@ -114,8 +114,8 @@ jobs:
     timeout-minutes: 60
     env:
       # 暫存檔案一律放 runner 的 temp，不要放進專案目錄
-      CERT_PATH: ${{ runner.temp }}/distribution.p12
-      KEYCHAIN_PATH: ${{ runner.temp }}/app-signing.keychain-db
+      CERT_FILE: distribution.p12
+      KEYCHAIN_FILE: app-signing.keychain-db
       PROFILE_NAME: letsgo_appstore.mobileprovision
     steps:
       - name: 取出程式碼
@@ -143,6 +143,8 @@ jobs:
         env:
           CERT_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
         run: |
+          # runner context 在 job 級 env 不可用，改在腳本內組出暫存路徑
+          CERT_PATH="$RUNNER_TEMP/$CERT_FILE"
           printf '%s' "$CERT_BASE64" | openssl base64 -d -A -out "$CERT_PATH"
           echo "已還原憑證：$CERT_PATH（$(wc -c < "$CERT_PATH" | tr -d ' ') bytes）"
 
@@ -151,6 +153,8 @@ jobs:
           KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
           P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
         run: |
+          CERT_PATH="$RUNNER_TEMP/$CERT_FILE"
+          KEYCHAIN_PATH="$RUNNER_TEMP/$KEYCHAIN_FILE"
           # 1) 建一個只給這次建置用的獨立 keychain
           security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
           # 2) 設定解鎖後可保持解鎖 6 小時，避免建置中途又被鎖住
@@ -243,4 +247,5 @@ jobs:
         env:
           KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
         run: |
+          KEYCHAIN_PATH="$RUNNER_TEMP/$KEYCHAIN_FILE"
           security delete-keychain "$KEYCHAIN_PATH" || true
