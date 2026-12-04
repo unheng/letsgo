@@ -1249,8 +1249,8 @@ class LetsGoApp extends StatelessWidget {
             fontFamily: isIOS ? null : 'Roboto',
             splashFactory: isIOS ? NoSplash.splashFactory : InkRipple.splashFactory,
             pageTransitionsTheme: PageTransitionsTheme(builders: {
-              TargetPlatform.iOS: const CupertinoPageTransitionsBuilder(),
-              TargetPlatform.android: const ZoomPageTransitionsBuilder(),
+              TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+              TargetPlatform.android: ZoomPageTransitionsBuilder(),
             }),
           ),
           home: const HomePage(),
