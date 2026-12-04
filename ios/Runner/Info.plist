@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- 執生 Let's Go · iOS 端設定
+     用法：以 flutter create 生成 ios 原生目錄後，
+     把本檔中的鍵合併進 ios/Runner/Info.plist。 -->
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>zh_TW</string>
+	<key>CFBundleDisplayName</key>
+	<string>執生</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>zh_Hant</string>
+		<string>en</string>
+		<string>pt</string>
+	</array>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>letsgo</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<!-- 出口合規宣告：本 App 未使用非豁免加密，宣告後上架不會卡在 Missing Compliance -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>CFBundleShortVersionString</key>
+	<string>$(FLUTTER_BUILD_NAME)</string>
+	<key>CFBundleVersion</key>
+	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<!-- 就地去重與到點提醒所需，文案直接寫給用戶看 -->
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>用於判斷你是否已到達景點，並在行程需要調整時提醒你。位置只用於本次行程，不會上傳存檔。</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+	</array>
+	<key>UILaunchStoryboardName</key>
+	<string>LaunchScreen</string>
+	<key>UIMainStoryboardFile</key>
+	<string>Main</string>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+	</array>
+	<key>UIViewControllerBasedStatusBarAppearance</key>
+	<false/>
+	<!-- 深淺色都跟隨 App 內切換，不強制系統 -->
+	<key>UIUserInterfaceStyle</key>
+	<string>Unspecified</string>
+</dict>
+</plist>

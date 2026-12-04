@@ -1,0 +1,246 @@
+name: iOS Release (Flutter)
+
+# 執生 Let's Go · iOS 建置與上架流程
+# 說明：
+#   1. build-unsigned  → 不需要任何憑證，只驗證專案在 macOS 上能編譯通過。
+#   2. preflight       → 檢查有沒有設定簽章憑證（見下方註記）。
+#   3. build-and-upload→ 有憑證時才做：還原憑證 → 簽章打包 .ipa → 上傳 App Store Connect。
+#
+# 註記（重要）：
+#   GitHub Actions 在「job 層級的 if」讀不到 secrets（官方限制），
+#   若直接寫 if: ${{ secrets.BUILD_CERTIFICATE_BASE64 != '' }} 會恆為 false，
+#   導致簽章工作永遠被跳過。因此改由 preflight 工作先檢查 secret 是否為空，
+#   再用它的輸出控制 build-and-upload 是否執行，效果與「有憑證才執行」完全相同。
+
+on:
+  # 可在 GitHub 網頁手動按「Run workflow」觸發
+  workflow_dispatch:
+  # 推送到 main 且改到程式碼／套件設定／iOS 原生目錄時自動跑
+  push:
+    branches: [ main ]
+    paths:
+      - 'lib/**'
+      - 'pubspec.yaml'
+      - 'ios/**'
+      - '.github/workflows/ios-release.yml'
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_CHANNEL: stable
+
+jobs:
+  # ---------------------------------------------------------------
+  # 工作一：無簽章編譯驗證（任何人都能跑，不需要憑證）
+  # ---------------------------------------------------------------
+  build-unsigned:
+    name: 編譯驗證（不簽章）
+    runs-on: macos-14
+    timeout-minutes: 45
+    steps:
+      - name: 取出程式碼
+        uses: actions/checkout@v4
+
+      - name: 安裝 Flutter（stable 通道，啟用快取）
+        uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+
+      - name: 顯示 Flutter 版本
+        run: flutter --version
+
+      - name: 補齊原生工程骨架（僅首次需要）
+        # 專案目前只有 ios/Runner/Info.plist，缺 Runner.xcodeproj 等原生檔案。
+        # 用 flutter create 就地補生成；已存在的 Info.plist 與 lib/ 不會被覆蓋。
+        run: |
+          if [ ! -d "ios/Runner.xcodeproj" ]; then
+            echo "未偵測到 ios/Runner.xcodeproj，正在補生成原生工程骨架…"
+            flutter create . --platforms=ios --org mo.letsgo --project-name letsgo
+          else
+            echo "原生工程已存在，跳過補生成。"
+          fi
+
+      - name: 取得套件
+        run: flutter pub get
+
+      - name: 編譯 iOS（Release，不簽章）
+        # --no-codesign 表示「只要編得過就好」，不會碰憑證
+        run: |
+          set -o pipefail
+          flutter build ios --release --no-codesign 2>&1 | tee build-ios-unsigned.log
+
+      - name: 上傳建置日誌
+        # 即使編譯失敗也要把日誌留下來看原因
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-build-log
+          path: build-ios-unsigned.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  # ---------------------------------------------------------------
+  # 工作二：檢查憑證是否存在（把 secret 轉成可被 if 使用的布林值）
+  # ---------------------------------------------------------------
+  preflight:
+    name: 檢查是否已設定簽章憑證
+    runs-on: ubuntu-latest
+    outputs:
+      has_cert: ${{ steps.check.outputs.has_cert }}
+    steps:
+      - name: 偵測 BUILD_CERTIFICATE_BASE64
+        id: check
+        env:
+          CERT_B64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
+        run: |
+          if [ -n "$CERT_B64" ]; then
+            echo "has_cert=true" >> "$GITHUB_OUTPUT"
+            echo "已偵測到簽章憑證，稍後會執行簽章與上傳。"
+          else
+            echo "has_cert=false" >> "$GITHUB_OUTPUT"
+            echo "未設定 BUILD_CERTIFICATE_BASE64，跳過簽章與上傳，只做編譯驗證。"
+          fi
+
+  # ---------------------------------------------------------------
+  # 工作三：簽章打包 .ipa 並上傳 App Store Connect
+  # ---------------------------------------------------------------
+  build-and-upload:
+    name: 簽章打包並上傳 App Store Connect
+    needs: [ build-unsigned, preflight ]
+    if: needs.preflight.outputs.has_cert == 'true'
+    runs-on: macos-14
+    timeout-minutes: 60
+    env:
+      # 暫存檔案一律放 runner 的 temp，不要放進專案目錄
+      CERT_PATH: ${{ runner.temp }}/distribution.p12
+      KEYCHAIN_PATH: ${{ runner.temp }}/app-signing.keychain-db
+      PROFILE_NAME: letsgo_appstore.mobileprovision
+    steps:
+      - name: 取出程式碼
+        uses: actions/checkout@v4
+
+      - name: 安裝 Flutter（stable 通道，啟用快取）
+        uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+
+      - name: 補齊原生工程骨架（僅首次需要）
+        # 若 repo 內仍缺 Runner.xcodeproj，這裡補生成後才能簽章打包。
+        run: |
+          if [ ! -d "ios/Runner.xcodeproj" ]; then
+            echo "未偵測到 ios/Runner.xcodeproj，正在補生成原生工程骨架…"
+            flutter create . --platforms=ios --org mo.letsgo --project-name letsgo
+          fi
+
+      - name: 取得套件
+        run: flutter pub get
+
+      - name: 還原 Distribution 憑證（.p12）
+        # secret 內是 base64 字串，這裡還原成真正的 .p12 檔案
+        env:
+          CERT_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
+        run: |
+          printf '%s' "$CERT_BASE64" | openssl base64 -d -A -out "$CERT_PATH"
+          echo "已還原憑證：$CERT_PATH（$(wc -c < "$CERT_PATH" | tr -d ' ') bytes）"
+
+      - name: 建立臨時 keychain 並匯入憑證
+        env:
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+          P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
+        run: |
+          # 1) 建一個只給這次建置用的獨立 keychain
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          # 2) 設定解鎖後可保持解鎖 6 小時，避免建置中途又被鎖住
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          # 3) 把 .p12 匯入這個 keychain（-A 允許所有工具取用）
+          security import "$CERT_PATH" -k "$KEYCHAIN_PATH" -P "$P12_PASSWORD" -A -t cert -f pkcs12
+          # 4) 授權 codesign 可以取用私鑰，否則會卡在「找不到簽章身分」
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          # 5) 把這個 keychain 加入搜尋清單
+          security list-keychain -d user -s "$KEYCHAIN_PATH"
+          echo "可用簽章身分："
+          security find-identity -v -p codesigning "$KEYCHAIN_PATH"
+
+      - name: 還原 Provisioning Profile
+        env:
+          PROFILE_BASE64: ${{ secrets.PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          # Xcode 只會去這個固定資料夾找描述檔
+          PROFILE_DIR="$HOME/Library/MobileDevice/Provisioning Profiles"
+          mkdir -p "$PROFILE_DIR"
+          printf '%s' "$PROFILE_BASE64" | openssl base64 -d -A -out "$RUNNER_TEMP/$PROFILE_NAME"
+          cp "$RUNNER_TEMP/$PROFILE_NAME" "$PROFILE_DIR/$PROFILE_NAME"
+          echo "已放入描述檔：$PROFILE_DIR/$PROFILE_NAME"
+          # 印出描述檔基本資訊，方便比對 bundle id / 憑證是否相符
+          security cms -D -i "$PROFILE_DIR/$PROFILE_NAME" 2>/dev/null | plutil -extract Name raw - 2>/dev/null || true
+
+      - name: 寫出 ExportOptions.plist
+        # 導出 IPA 時的設定：上架用 app-store-connect
+        run: |
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>app-store-connect</string>
+            <key>signingStyle</key>
+            <string>automatic</string>
+            <key>uploadSymbols</key>
+            <true/>
+            <key>stripSwiftSymbols</key>
+            <true/>
+          </dict>
+          </plist>
+          EOF
+          echo "已寫出 ExportOptions.plist"
+          cat "$RUNNER_TEMP/ExportOptions.plist"
+
+      - name: 打包 IPA（簽章）
+        run: |
+          flutter build ipa --release --export-options-plist="$RUNNER_TEMP/ExportOptions.plist"
+          echo "產出的 IPA："
+          ls -lh build/ios/ipa/ || true
+
+      - name: 還原 App Store Connect API Key（.p8）
+        # altool 只會到 ~/.appstoreconnect/private_keys/ 找 AuthKey_<KEY_ID>.p8
+        env:
+          ASC_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_KEY_BASE64 }}
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+        run: |
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          printf '%s' "$ASC_KEY_BASE64" | openssl base64 -d -A -out "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          chmod 600 "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          echo "已放入 API Key：AuthKey_${ASC_KEY_ID}.p8"
+
+      - name: 上傳到 App Store Connect
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          xcrun altool --upload-app \
+            --type ios \
+            --file build/ios/ipa/*.ipa \
+            --apiKey "$ASC_KEY_ID" \
+            --apiIssuer "$ASC_ISSUER_ID"
+          echo "上傳完成，稍等幾分鐘到 App Store Connect → TestFlight 看建置版本。"
+
+      - name: 上傳 .ipa 為 artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa
+          path: build/ios/ipa/*.ipa
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: 清理臨時 keychain
+        if: always()
+        env:
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+        run: |
+          security delete-keychain "$KEYCHAIN_PATH" || true
