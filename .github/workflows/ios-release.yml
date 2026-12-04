@@ -65,11 +65,28 @@ jobs:
       - name: 取得套件
         run: flutter pub get
 
-      - name: 編譯 iOS（Release，不簽章）
-        # --no-codesign 表示「只要編得過就好」，不會碰憑證
+      - name: 產生 Xcode 設定（只寫設定，不編譯）
+        run: flutter build ios --release --config-only --no-codesign
+
+      - name: 編譯 iOS（Release，完全關閉簽章）
+        # Xcode 26 對 device build 會強制要求 Development Team，
+        # 即使 --no-codesign 也會被擋；這裡直接走 xcodebuild 把簽章全部關掉。
         run: |
           set -o pipefail
-          flutter build ios --release --no-codesign 2>&1 | tee build-ios-unsigned.log
+          xcodebuild \
+            -workspace ios/Runner.xcworkspace \
+            -scheme Runner \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/ios_dd \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build 2>&1 | tee build-ios-unsigned.log
+          echo "=== 產物檢查 ==="
+          find build/ios_dd -maxdepth 6 -name "*.app" | head -5
 
       - name: 上傳建置日誌
         # 即使編譯失敗也要把日誌留下來看原因
